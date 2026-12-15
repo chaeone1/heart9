@@ -3,8 +3,8 @@ import { beautyKey, isNoBeauty, needsFaces, type Beauty } from '../lib/beauty'
 import { detectFaces, loadFaceLandmarker } from '../lib/faceDetect'
 import { retouchSource } from '../lib/retouch'
 import type { Shot, Shots } from '../lib/shot'
+import type { FaceModelState } from './useFaceModel'
 
-export type FaceModelState = 'idle' | 'loading' | 'ready' | 'error'
 
 interface Entry {
   key: string
@@ -14,6 +14,9 @@ interface Entry {
 
 const nextFrame = () => new Promise<void>((r) => setTimeout(r, 0))
 
+/** Shared by the camera and studio screens so a photo is retouched only once per setting. */
+const cache = new Map<string, Entry>()
+
 /**
  * Applies beauty settings to every shot in the background (one shot at a time,
  * yielding in between so the UI stays responsive) and returns "render shots":
@@ -21,7 +24,6 @@ const nextFrame = () => new Promise<void>((r) => setTimeout(r, 0))
  * Crops are untouched, so pan/zoom keep working on the originals.
  */
 export function useRetouch(shots: Shots, beauty: Beauty) {
-  const cache = useRef(new Map<string, Entry>())
   const [version, setVersion] = useState(0)
   const [busy, setBusy] = useState(false)
   const [model, setModel] = useState<FaceModelState>('idle')
@@ -54,7 +56,7 @@ export function useRetouch(shots: Shots, beauty: Beauty) {
       for (const shot of shotsRef.current) {
         if (cancelled) return
         if (!shot) continue
-        const hit = cache.current.get(shot.id)
+        const hit = cache.get(shot.id)
         if (hit && hit.key === key) continue
         let faces: Awaited<ReturnType<typeof detectFaces>> = []
         if (wantFaces) {
@@ -66,13 +68,13 @@ export function useRetouch(shots: Shots, beauty: Beauty) {
         }
         if (cancelled) return
         const { canvas, faceApplied } = retouchSource(shot, beauty, faces)
-        cache.current.set(shot.id, { key, canvas, faceApplied: !wantFaces || faceApplied })
+        cache.set(shot.id, { key, canvas, faceApplied: !wantFaces || faceApplied })
         setVersion((v) => v + 1)
         await nextFrame()
       }
       // forget shots that are gone
       const live = new Set(shotsRef.current.filter(Boolean).map((s) => s!.id))
-      for (const id of cache.current.keys()) if (!live.has(id)) cache.current.delete(id)
+      for (const id of cache.keys()) if (!live.has(id)) cache.delete(id)
       if (!cancelled) setBusy(false)
     }, 220)
     return () => {
@@ -86,7 +88,7 @@ export function useRetouch(shots: Shots, beauty: Beauty) {
     if (off) return shots
     return shots.map((s): Shot | null => {
       if (!s) return s
-      const e = cache.current.get(s.id)
+      const e = cache.get(s.id)
       // Show the latest retouched pixels we have (even for older settings) to avoid flicker.
       return e ? { ...s, id: `${s.id}~${e.key}`, source: e.canvas } : s
     })
@@ -96,7 +98,7 @@ export function useRetouch(shots: Shots, beauty: Beauty) {
   const noFaceCount = useMemo(() => {
     if (off || !needsFaces(beauty)) return 0
     return shots.filter((s) => {
-      const e = s && cache.current.get(s.id)
+      const e = s && cache.get(s.id)
       return e && e.key === key && !e.faceApplied
     }).length
     // eslint-disable-next-line react-hooks/exhaustive-deps

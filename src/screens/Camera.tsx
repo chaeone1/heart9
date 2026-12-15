@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { BeautyControls } from '../components/BeautyControls'
 import { GuideOverlay } from '../components/GuideOverlay'
+import { LiveBeautyCanvas } from '../components/LiveBeautyCanvas'
 import {
   IconBack,
   IconBurst,
@@ -17,8 +19,11 @@ import {
 import { MiniGrid } from '../components/MiniGrid'
 import { Button, Chip, IconButton, useToast } from '../components/ui'
 import { useCamera } from '../hooks/useCamera'
+import { useFaceModel } from '../hooks/useFaceModel'
+import { useRetouch } from '../hooks/useRetouch'
 import { useWakeLock } from '../hooks/useWakeLock'
 import { useI18n } from '../i18n'
+import { isNoBeauty, needsFaces, type Beauty } from '../lib/beauty'
 import { captureFrame } from '../lib/capture'
 import { isIOS, vibrate } from '../lib/device'
 import { firstEmptyIndex, nextEmptyIndex } from '../lib/heartGuide'
@@ -52,6 +57,14 @@ export function Camera() {
   mirrorRef.current = mirror
 
   useWakeLock(true)
+
+  // Live retouch: the same setting is used for the preview, the photos and the studio.
+  const beauty = state.style.beauty
+  const beautyOn = !isNoBeauty(beauty)
+  const [beautyOpen, setBeautyOpen] = useState(false)
+  const face = useFaceModel(needsFaces(beauty))
+  const retouch = useRetouch(shots, beauty)
+  const setBeauty = (b: Beauty) => dispatch({ type: 'style', patch: { beauty: b } })
 
   const [countdown, setCountdown] = useState<number | null>(null)
   const [running, setRunning] = useState(false)
@@ -337,7 +350,17 @@ export function Camera() {
         </header>
 
         {/* option chips (mobile / tablet portrait) */}
-        <div className="flex gap-2 overflow-x-auto px-3 py-2 lg:hidden [scrollbar-width:none]">{chips}</div>
+        <div className="flex gap-2 overflow-x-auto px-3 py-2 lg:hidden [scrollbar-width:none]">
+          <Chip
+            data-testid="beauty-chip"
+            icon={<IconSparkle size={17} />}
+            label={t('tabBeauty')}
+            active={beautyOn || beautyOpen}
+            aria-expanded={beautyOpen}
+            onClick={() => setBeautyOpen((o) => !o)}
+          />
+          {chips}
+        </div>
 
         {/* square viewport that fits the remaining space */}
         <div
@@ -357,6 +380,10 @@ export function Camera() {
               className="absolute inset-0 h-full w-full object-cover"
               style={{ transform: mirror ? 'scaleX(-1)' : undefined }}
             />
+
+            {beautyOn && cam.status === 'ready' && (
+              <LiveBeautyCanvas videoRef={cam.videoRef} mirror={mirror} beauty={beauty} landmarker={face.model} />
+            )}
 
             {settings.guide && cam.status === 'ready' && (
               <GuideOverlay index={current} opacity={settings.guideOpacity} fingertipLabel={dict.guideTips[current]} />
@@ -408,7 +435,9 @@ export function Camera() {
 
         {/* tip (mobile) */}
         <div className="min-h-[64px] px-5 pt-3 lg:hidden">
-          {allDone && !returnTo ? (
+          {beautyOpen ? (
+            <BeautyControls className="animate-fade-up" beauty={beauty} onChange={setBeauty} model={face.state} />
+          ) : allDone && !returnTo ? (
             <button type="button" onClick={goEdit} className="flex w-full items-center justify-center gap-2 rounded-2xl bg-blush py-3 font-bold text-rose">
               <IconSparkle size={18} /> {t('allDone')}
             </button>
@@ -424,7 +453,7 @@ export function Camera() {
         <div className="safe-bottom grid grid-cols-[1fr_auto_1fr] items-center gap-3 px-5 pt-2 lg:hidden">
           <div className="justify-self-start">
             <MiniGrid
-              shots={shots}
+              shots={retouch.renderShots}
               current={current}
               disabled={running}
               onSelect={(i) => dispatch({ type: 'setCurrent', index: i })}
@@ -438,11 +467,12 @@ export function Camera() {
       </div>
 
       {/* ------------------------------------------------ side panel (desktop / landscape tablets) */}
-      <aside className="hidden w-[380px] shrink-0 flex-col gap-5 overflow-y-auto border-l border-line bg-white/60 p-6 lg:flex">
+      <aside className="hidden w-[380px] shrink-0 flex-col border-l border-line bg-white/60 lg:flex">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6 pb-3">
         <div>
           <p className="mb-2 text-xs font-bold tracking-wider text-ink-soft uppercase">{t('progress', { n: count })}</p>
           <MiniGrid
-            shots={shots}
+            shots={retouch.renderShots}
             current={current}
             disabled={running}
             onSelect={(i) => dispatch({ type: 'setCurrent', index: i })}
@@ -452,8 +482,17 @@ export function Camera() {
           <p className="mt-2 text-xs text-ink-soft">{t('retakeHint')}</p>
         </div>
         <div className="rounded-2xl bg-white p-4 border border-line">{tip}</div>
+        <div className="rounded-2xl bg-white p-4 border border-line">
+          <p className="mb-2 flex items-center gap-1.5 text-sm font-bold">
+            <IconSparkle size={16} className="text-rose" />
+            {t('tabBeauty')}
+          </p>
+          <BeautyControls beauty={beauty} onChange={setBeauty} model={face.state} />
+        </div>
         <div className="flex flex-wrap gap-2">{chips}</div>
-        <div className="mt-auto flex items-center justify-between gap-3">
+        </div>
+        {/* shooting controls stay pinned to the bottom of the panel */}
+        <div className="flex items-center justify-between gap-3 border-t border-line/70 px-6 py-4">
           {sideButtons}
           {shutter}
           <Button variant={allDone ? 'primary' : 'white'} onClick={goEdit} disabled={count === 0}>

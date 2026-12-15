@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
+import { BeautyControls } from '../components/BeautyControls'
 import { CollagePreview } from '../components/CollagePreview'
 import {
   IconBack,
@@ -15,7 +16,6 @@ import { Button, Modal, Segmented, Toggle, useToast } from '../components/ui'
 import { useExport } from '../hooks/useExport'
 import { useRetouch } from '../hooks/useRetouch'
 import { useI18n } from '../i18n'
-import { NO_BEAUTY, type Beauty } from '../lib/beauty'
 import type { GapKind } from '../lib/compose'
 import { DEFAULT_CROP, MAX_ZOOM, MIN_ZOOM, zoomCrop } from '../lib/crop'
 import { isIOS } from '../lib/device'
@@ -110,7 +110,6 @@ export function Studio() {
     [selected, view],
   )
 
-  const setBeauty = (patch: Partial<Beauty>) => setStyle({ beauty: { ...style.beauty, ...patch } })
 
   // ----------------------------------------------------------- panels
   const cellTools =
@@ -196,35 +195,21 @@ export function Studio() {
 
   const beautyPanel = (
     <div className="space-y-3">
-      <div className="rounded-2xl bg-white p-4 border border-line">
-        <BeautySlider
-          label={t('beautySmooth')}
-          hint={t('beautySmoothHint')}
-          value={style.beauty.smooth}
-          onChange={(smooth) => setBeauty({ smooth })}
-          testId="beauty-smooth"
-        />
-      </div>
-      <div className="space-y-4 rounded-2xl bg-white p-4 border border-line">
-        <p className="text-xs font-semibold text-ink-soft">{t('beautyFaceHint')}</p>
-        <BeautySlider label={t('beautySlim')} value={style.beauty.slim} onChange={(slim) => setBeauty({ slim })} testId="beauty-slim" />
-        <BeautySlider label={t('beautyEyes')} value={style.beauty.eyes} onChange={(eyes) => setBeauty({ eyes })} testId="beauty-eyes" />
-        {retouch.model === 'loading' && <p className="text-xs font-medium text-rose" data-testid="face-loading">{t('faceLoading')}</p>}
-        {retouch.model === 'error' && <p className="text-xs font-medium text-rose">{t('faceError')}</p>}
-        {retouch.model !== 'loading' && retouch.noFaceCount > 0 && !retouch.busy && (
-          <p className="text-xs text-ink-soft" data-testid="face-missing">{t('faceMissing', { n: retouch.noFaceCount })}</p>
-        )}
-      </div>
-      <div className="flex items-center justify-between px-1">
-        <p className="text-[11px] text-ink-soft">🔒 {t('beautyPrivacy')}</p>
-        <button
-          type="button"
-          onClick={() => setStyle({ beauty: NO_BEAUTY })}
-          className="rounded-full px-3 py-1.5 text-xs font-semibold text-ink-soft hover:bg-ink/5"
-        >
-          {t('beautyReset')}
-        </button>
-      </div>
+      <BeautyControls
+        className="rounded-2xl bg-white p-4 border border-line"
+        beauty={style.beauty}
+        onChange={(beauty) => setStyle({ beauty })}
+        model={retouch.model}
+        status={
+          retouch.noFaceCount > 0 &&
+          !retouch.busy && (
+            <span className="text-ink-soft" data-testid="face-missing">
+              {t('faceMissing', { n: retouch.noFaceCount })}
+            </span>
+          )
+        }
+      />
+      <p className="px-1 text-[11px] text-ink-soft">🔒 {t('beautyPrivacy')}</p>
     </div>
   )
 
@@ -453,37 +438,3 @@ function ToolButton({ icon, label, onClick }: { icon: React.ReactNode; label: st
   )
 }
 
-function BeautySlider({
-  label,
-  hint,
-  value,
-  onChange,
-  testId,
-}: {
-  label: string
-  hint?: string
-  value: number
-  onChange: (v: number) => void
-  testId: string
-}) {
-  return (
-    <label className="block">
-      <div className="flex items-baseline justify-between">
-        <span className="text-sm font-bold">{label}</span>
-        <span className="text-xs tabular-nums text-ink-soft">{Math.round(value * 100)}</span>
-      </div>
-      {hint && <p className="text-[11px] text-ink-soft">{hint}</p>}
-      <input
-        type="range"
-        className="range mt-1 w-full"
-        min={0}
-        max={1}
-        step={0.01}
-        value={value}
-        aria-label={label}
-        data-testid={testId}
-        onChange={(e) => onChange(Number(e.target.value))}
-      />
-    </label>
-  )
-}

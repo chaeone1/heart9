@@ -128,6 +128,20 @@ async function run() {
     await page.waitForTimeout(500)
     await page.screenshot({ path: path.join(OUT, 'm2-camera.png') })
 
+    // live retouch while shooting
+    await page.click('[data-testid="beauty-chip"]')
+    await page.locator('[data-testid="beauty-smooth"]:visible').fill('0.6')
+    await page.waitForSelector('[data-testid="live-beauty"]', { timeout: 3000 })
+    const liveDrawn = await page.waitForFunction(() => {
+      const c = document.querySelector('[data-testid="live-beauty"]')
+      return c && c.width > 100 && c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data[3] === 255
+    }, null, { timeout: 5000 }).then(() => true, () => false)
+    ok(liveDrawn, 'live retouch preview drawn on the camera')
+    await page.screenshot({ path: path.join(OUT, 'm2b-live-beauty.png') })
+    await page.locator('[data-testid="beauty-smooth"]:visible').fill('0')
+    await page.waitForSelector('[data-testid="live-beauty"]', { state: 'detached', timeout: 3000 })
+    await page.click('[data-testid="beauty-chip"]')
+
     // shoot one with the 3 s timer to verify countdown
     await page.locator('[data-testid="shutter"]:visible').click()
     await page.waitForSelector('[data-testid="countdown"]', { timeout: 3000 })
