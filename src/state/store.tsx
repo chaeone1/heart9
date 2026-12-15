@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react'
 import type { Facing } from '../lib/camera'
+import { NO_BEAUTY, type Beauty } from '../lib/beauty'
 import type { CollageStyle } from '../lib/compose'
 import type { Crop } from '../lib/crop'
 import type { ExportFormat } from '../lib/exporter'
@@ -25,6 +26,7 @@ export interface Settings {
 export interface Style extends CollageStyle {
   format: ExportFormat
   size: ExportSize
+  beauty: Beauty
 }
 
 export interface State {
@@ -57,6 +59,7 @@ const DEFAULT_STYLE: Style = {
   watermark: true,
   format: 'png',
   size: 3600,
+  beauty: NO_BEAUTY,
 }
 
 const SETTINGS_KEY = 'heart9.settings'
@@ -114,7 +117,10 @@ function init(): State {
     selected: null,
     returnTo: null,
     settings,
-    style: loadJSON(STYLE_KEY, DEFAULT_STYLE),
+    style: (() => {
+      const s = loadJSON(STYLE_KEY, DEFAULT_STYLE)
+      return { ...s, beauty: { ...NO_BEAUTY, ...s.beauty } }
+    })(),
   }
 }
 

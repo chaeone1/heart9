@@ -5,3 +5,4 @@ dev-dist
 *.tsbuildinfo
 test-results
 .DS_Store
+public/mediapipe/wasm

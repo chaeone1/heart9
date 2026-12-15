@@ -87,6 +87,7 @@ async function guideLeakCheck(page, file) {
 async function run() {
   const browser = await launch()
   const errors = []
+  const benign = (t) => /^INFO: Created TensorFlow Lite XNNPACK delegate/.test(t)
 
   // ---------------------------------------------------------------- mobile, manual mode
   {
@@ -100,7 +101,7 @@ async function run() {
       locale: 'ko-KR',
     })
     const page = await ctx.newPage()
-    page.on('console', (m) => m.type() === 'error' && errors.push(`[mobile] ${m.text()}`))
+    page.on('console', (m) => m.type() === 'error' && !benign(m.text()) && errors.push(`[mobile] ${m.text()}`))
     page.on('pageerror', (e) => errors.push(`[mobile] ${e.message}`))
 
     await page.goto(BASE)
@@ -202,7 +203,7 @@ async function run() {
   {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, permissions: ['camera'], acceptDownloads: true, locale: 'en-US' })
     const page = await ctx.newPage()
-    page.on('console', (m) => m.type() === 'error' && errors.push(`[desktop] ${m.text()}`))
+    page.on('console', (m) => m.type() === 'error' && !benign(m.text()) && errors.push(`[desktop] ${m.text()}`))
     page.on('pageerror', (e) => errors.push(`[desktop] ${e.message}`))
     await page.goto(BASE)
     await page.click('[data-testid="start"]')
@@ -217,8 +218,24 @@ async function run() {
     await page.screenshot({ path: path.join(OUT, 'd2-auto.png') })
     await page.waitForSelector('[data-testid="collage"]', { timeout: 60000 })
     ok(true, `auto burst captured 9 photos in ${((Date.now() - t0) / 1000).toFixed(1)}s and opened studio`)
+    // retouch: skin smoothing + face shaping (loads the on-device face model)
+    await page.click('[data-testid="tab-beauty"]')
+    const tR = Date.now()
+    await page.locator('[data-testid="beauty-smooth"]').fill('0.6')
+    await page.locator('[data-testid="beauty-slim"]').fill('0.5')
+    await page.waitForSelector('[data-testid="retouching"]', { timeout: 3000 })
+    await page.waitForSelector('[data-testid="retouching"]', { state: 'detached', timeout: 60000 })
+    ok(true, `retouch applied to 9 photos incl. face model load in ${((Date.now() - tR) / 1000).toFixed(1)}s`)
+    // the fake camera shows no faces -> the app must say so instead of failing
+    await page.waitForSelector('[data-testid="face-missing"]', { timeout: 5000 })
+    ok(/9/.test(await page.locator('[data-testid="face-missing"]').innerText()), 'no-face photos reported (face shaping skipped)')
+    await page.screenshot({ path: path.join(OUT, 'd3-beauty.png') })
     await page.click('[data-testid="tab-save"]')
     await page.waitForSelector('[data-testid="save"]:not([disabled])', { timeout: 20000 })
+    const [dlB] = await Promise.all([page.waitForEvent('download'), page.click('[data-testid="save"]')])
+    const bPath = path.join(OUT, 'retouched-' + dlB.suggestedFilename())
+    await dlB.saveAs(bPath)
+    ok(imageSize(fs.readFileSync(bPath))?.w === 3600, 'retouched collage saved at 3600px')
     await page.screenshot({ path: path.join(OUT, 'd3-studio.png') })
     // retake a single cell from studio
     await page.click('[data-testid="collage"] [data-cell="7"]')

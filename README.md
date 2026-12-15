@@ -15,6 +15,7 @@
 | 하트 가이드 | 칸별 손 위치 밴드 + 기준선 + 손끝 표시 + 안내 문구, 결과물에는 포함되지 않음 |
 | 편집 | 3×3 실시간 미리보기, 칸별 다시 찍기·사진 교체·비우기, 확대(슬라이더·핀치·휠)와 드래그 이동 |
 | 꾸미기 | 필터 8종, 간격(없음·얇게·두껍게), 테두리 색 5종, 워터마크 on/off |
+| 보정 | 피부 보정(매끈·화사), 얼굴 인식 기반 얼굴 갸름하게·눈 크게 (MediaPipe, 기기 안에서 처리) |
 | 저장 | PNG(무손실) / JPG(95%), 3600·2700·1800px, 다운로드 · 공유(Web Share) |
 | 기타 | 새로고침·앱 전환 후 이어서 하기(IndexedDB), 한국어/English, 오프라인 실행 |
 
@@ -51,6 +52,9 @@ npm run e2e        # 다른 터미널에서 실행. 결과 스크린샷과 저�
 카메라 권한 → 미리보기 → 타이머 → 9장 촬영(수동·자동 연속) → 편집 → PNG/JPG 저장(해상도 검사) →
 가이드가 결과물에 섞이지 않았는지 픽셀 검사 → 새로고침 후 복구 → 권한 거부 화면까지 확인합니다.
 
+얼굴 인식 런타임(WASM)은 `npm run dev`/`build` 전에 `node_modules`에서 `public/mediapipe/wasm`으로 자동 복사되고,
+모델 파일(`public/mediapipe/face_landmarker.task`, Apache-2.0)은 저장소에 포함되어 있어요.
+
 아이콘을 바꾸려면 `public/favicon.svg`를 수정한 뒤 `npm run icons`.
 
 ## GitHub Pages 배포
@@ -69,5 +73,5 @@ npm run e2e        # 다른 터미널에서 실행. 결과 스크린샷과 저�
 
 ## 기술 스택
 
-React 19 · TypeScript · Vite · Tailwind CSS v4 · MediaDevices API · Canvas API · SVG ·
+React 19 · TypeScript · Vite · Tailwind CSS v4 · MediaDevices API · Canvas API · SVG · MediaPipe Face Landmarker ·
 vite-plugin-pwa(Workbox) · Vitest · Playwright(E2E 스크립트)

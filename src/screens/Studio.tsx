@@ -13,7 +13,9 @@ import {
 import { ShotCanvas } from '../components/ShotCanvas'
 import { Button, Modal, Segmented, Toggle, useToast } from '../components/ui'
 import { useExport } from '../hooks/useExport'
+import { useRetouch } from '../hooks/useRetouch'
 import { useI18n } from '../i18n'
+import { NO_BEAUTY, type Beauty } from '../lib/beauty'
 import type { GapKind } from '../lib/compose'
 import { DEFAULT_CROP, MAX_ZOOM, MIN_ZOOM, zoomCrop } from '../lib/crop'
 import { isIOS } from '../lib/device'
@@ -24,7 +26,9 @@ import { blobToCanvas, isImageFile } from '../lib/image'
 import { makeShot } from '../lib/shot'
 import { filledCount, filledFlags, useStore, type ExportSize } from '../state/store'
 
-type Tab = 'filter' | 'frame' | 'save'
+type Tab = 'filter' | 'beauty' | 'frame' | 'save'
+
+const TAB_LABEL = { filter: 'tabFilter', beauty: 'tabBeauty', frame: 'tabFrame', save: 'tabSave' } as const
 
 const FRAME_COLORS = ['#FFFFFF', '#FBF6EE', '#F7D6DC', '#EFA7B5', '#2B2326']
 
@@ -42,7 +46,11 @@ export function Studio() {
 
   const count = filledCount(shots)
   const selShot = selected !== null ? shots[selected] : null
-  const { result, busy } = useExport(shots, style, tab === 'save')
+  const retouch = useRetouch(shots, style.beauty)
+  const view = retouch.renderShots
+  const exp = useExport(view, style, tab === 'save' && !retouch.busy)
+  const result = exp.result
+  const busy = exp.busy || retouch.busy
   const shareable = result ? canShareFile(result.file) : false
 
   const getShot = useCallback((i: number) => stateRef.current.shots[i], [stateRef])
@@ -97,7 +105,12 @@ export function Studio() {
     }
   }
 
-  const sample = useMemo(() => (selShot ?? shots[4] ?? shots.find(Boolean) ?? null), [selShot, shots])
+  const sample = useMemo(
+    () => (selected !== null ? view[selected] : null) ?? view[4] ?? view.find(Boolean) ?? null,
+    [selected, view],
+  )
+
+  const setBeauty = (patch: Partial<Beauty>) => setStyle({ beauty: { ...style.beauty, ...patch } })
 
   // ----------------------------------------------------------- panels
   const cellTools =
@@ -178,6 +191,40 @@ export function Studio() {
           </button>
         )
       })}
+    </div>
+  )
+
+  const beautyPanel = (
+    <div className="space-y-3">
+      <div className="rounded-2xl bg-white p-4 border border-line">
+        <BeautySlider
+          label={t('beautySmooth')}
+          hint={t('beautySmoothHint')}
+          value={style.beauty.smooth}
+          onChange={(smooth) => setBeauty({ smooth })}
+          testId="beauty-smooth"
+        />
+      </div>
+      <div className="space-y-4 rounded-2xl bg-white p-4 border border-line">
+        <p className="text-xs font-semibold text-ink-soft">{t('beautyFaceHint')}</p>
+        <BeautySlider label={t('beautySlim')} value={style.beauty.slim} onChange={(slim) => setBeauty({ slim })} testId="beauty-slim" />
+        <BeautySlider label={t('beautyEyes')} value={style.beauty.eyes} onChange={(eyes) => setBeauty({ eyes })} testId="beauty-eyes" />
+        {retouch.model === 'loading' && <p className="text-xs font-medium text-rose" data-testid="face-loading">{t('faceLoading')}</p>}
+        {retouch.model === 'error' && <p className="text-xs font-medium text-rose">{t('faceError')}</p>}
+        {retouch.model !== 'loading' && retouch.noFaceCount > 0 && !retouch.busy && (
+          <p className="text-xs text-ink-soft" data-testid="face-missing">{t('faceMissing', { n: retouch.noFaceCount })}</p>
+        )}
+      </div>
+      <div className="flex items-center justify-between px-1">
+        <p className="text-[11px] text-ink-soft">🔒 {t('beautyPrivacy')}</p>
+        <button
+          type="button"
+          onClick={() => setStyle({ beauty: NO_BEAUTY })}
+          className="rounded-full px-3 py-1.5 text-xs font-semibold text-ink-soft hover:bg-ink/5"
+        >
+          {t('beautyReset')}
+        </button>
+      </div>
     </div>
   )
 
@@ -273,7 +320,7 @@ export function Studio() {
   const tabs = (
     <div>
       <div className="mb-4 flex gap-1 rounded-2xl bg-cream-deep/70 p-1" role="tablist">
-        {(['filter', 'frame', 'save'] as Tab[]).map((k) => (
+        {(['filter', 'beauty', 'frame', 'save'] as Tab[]).map((k) => (
           <button
             key={k}
             type="button"
@@ -285,12 +332,12 @@ export function Studio() {
               tab === k ? 'bg-white text-rose shadow-soft' : 'text-ink-soft'
             }`}
           >
-            {t(k === 'filter' ? 'tabFilter' : k === 'frame' ? 'tabFrame' : 'tabSave')}
+            {t(TAB_LABEL[k])}
           </button>
         ))}
       </div>
       <div key={tab} className="animate-fade-up">
-        {tab === 'filter' ? filterPanel : tab === 'frame' ? framePanel : savePanel}
+        {tab === 'filter' ? filterPanel : tab === 'beauty' ? beautyPanel : tab === 'frame' ? framePanel : savePanel}
       </div>
     </div>
   )
@@ -316,9 +363,16 @@ export function Studio() {
 
       <div className="min-h-0 flex-1 overflow-y-auto lg:flex lg:overflow-hidden">
         <div className="flex items-center justify-center p-4 lg:min-h-0 lg:flex-1 lg:p-8" style={{ containerType: 'inline-size' }}>
-          <div className="w-full max-w-[min(100%,560px)] lg:max-w-[min(100%,calc(100dvh-140px))]">
+          <div className="relative w-full max-w-[min(100%,560px)] lg:max-w-[min(100%,calc(100dvh-140px))]">
+            {retouch.busy && (
+              <div className="pointer-events-none absolute inset-x-0 -top-1 z-20 flex justify-center">
+                <span className="animate-fade-up rounded-full bg-white/95 px-3 py-1 text-xs font-bold text-rose shadow-soft" data-testid="retouching">
+                  {t('retouching')}
+                </span>
+              </div>
+            )}
             <CollagePreview
-              shots={shots}
+              shots={view}
               style={style}
               selected={selected}
               onSelect={onSelect}
@@ -396,5 +450,40 @@ function ToolButton({ icon, label, onClick }: { icon: React.ReactNode; label: st
       {icon}
       {label}
     </button>
+  )
+}
+
+function BeautySlider({
+  label,
+  hint,
+  value,
+  onChange,
+  testId,
+}: {
+  label: string
+  hint?: string
+  value: number
+  onChange: (v: number) => void
+  testId: string
+}) {
+  return (
+    <label className="block">
+      <div className="flex items-baseline justify-between">
+        <span className="text-sm font-bold">{label}</span>
+        <span className="text-xs tabular-nums text-ink-soft">{Math.round(value * 100)}</span>
+      </div>
+      {hint && <p className="text-[11px] text-ink-soft">{hint}</p>}
+      <input
+        type="range"
+        className="range mt-1 w-full"
+        min={0}
+        max={1}
+        step={0.01}
+        value={value}
+        aria-label={label}
+        data-testid={testId}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+    </label>
   )
 }
